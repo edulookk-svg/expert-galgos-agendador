@@ -3,7 +3,7 @@ import path from 'node:path';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {recentStarts,positive,trialStatus} from '../public/vendor/recent-starts.js';
+import {recentStarts,positive,trialStatus,latestComparableStart} from '../public/vendor/recent-starts.js';
 
 const ref = 'codex/advance-cards';
 const shaOf = text => createHash('sha1').update('blob ' + Buffer.byteLength(text) + '\0').update(text).digest('hex');
@@ -47,13 +47,20 @@ export function recentProfile(race,dog,raw,metadata) {
   if (expected.some((v,i)=>v!==actual[i]) || JSON.stringify(formLines(dog))!==JSON.stringify(metadata.current_forms)) return null;
   const at=Date.parse(metadata.fetched_at);
   if (!Number.isFinite(at)) return null;
-  const starts=recentStarts({id:String(race.raceId),scheduled_source:race.raceDate},forms
+  const distance=/^([1-9]\d*)m$/.exec(race.distance || '');
+  const course={id:String(race.raceId),scheduled_source:race.raceDate,track_id:race.trackId,
+    distance_m:distance ? Number(distance[1]) : null};
+  const performances=forms
     .filter(row=>typeof row?.raceTime==='string')
-    .map(row=>performance(row,String(dog.dogId))));
+    .map(row=>performance(row,String(dog.dogId)));
+  const starts=recentStarts(course,performances);
   const history=starts.slice(0,10);
   const previous=starts.find(row=>trialStatus(row)===false);
   const profile={context:profileContext(dog),at,history_scope:'individual_endpoint_window',history};
   if (previous && !history.includes(previous)) profile.previousOfficial=previous;
+  const lastCourseStart=latestComparableStart(course,performances);
+  if (lastCourseStart && !history.some(row=>row.datetime_source===lastCourseStart.datetime_source &&
+      row.race_id===lastCourseStart.race_id)) profile.lastCourseStart=lastCourseStart;
   return profile;
 }
 
@@ -112,10 +119,10 @@ export function mergeCheckpoint(date, name, fresh, previousText) {
     delete merged.profiles;
     const profiles={};
     for (const dog of selected.data.form?.dogs || []) {
-      const candidates=[old.profiles?.[dog.dogId],record.profiles?.[dog.dogId]].filter(Boolean);
+      const candidates=[record.profiles?.[dog.dogId],old.profiles?.[dog.dogId]].filter(Boolean);
       if (!candidates.length) continue;
       const context=profileContext(dog);
-      const profile=candidates.filter(p=>p.context===context).sort((a,b)=>b.at-a.at)[0];
+      const profile=candidates.filter(p=>p.context===context).sort((a,b)=>b.at-a.at || Number(!!b.lastCourseStart)-Number(!!a.lastCourseStart))[0];
       if (profile) profiles[dog.dogId]=profile;
     }
     if (Object.keys(profiles).length) merged.profiles=profiles;
@@ -167,3 +174,4 @@ if (process.argv[1] && import.meta.url===pathToFileURL(path.resolve(process.argv
   const count=await publishCheckpoint({repo:process.env.PRIVATE_REPO,token:process.env.PRIVATE_TOKEN,work:process.env.GALGOS_WORK,date:process.env.TARGET_DATE});
   console.log(count+' arquivos de prévia atualizados.');
 }
+
