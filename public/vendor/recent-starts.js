@@ -5,10 +5,10 @@ export function positive(value) {
 
 export function trialStatus(run) {
   if (!run) return null;
-  if (typeof run.is_trial === 'boolean') return run.is_trial;
   const flag = String(run.trial_flag ?? '').trim().toUpperCase();
-  if (flag === 'NT') return false;
-  return /^T\d*$/.test(flag) ? true : null;
+  const trial = /^(?:T\d*|TRIAL)$/i;
+  if (run.is_trial === true || trial.test(flag) || trial.test(String(run.grade ?? '').trim())) return true;
+  return run.is_trial === false || flag === 'NT' ? false : null;
 }
 
 export function sameCourse(race, run) {
@@ -37,8 +37,7 @@ export function latestComparableStart(race, history) {
   if (!target || !Array.isArray(history)) return null;
   const candidates = [];
   for (const run of history) {
-    if (!run || trialStatus(run) !== false || /^(?:T\d*|TRIAL)$/i.test(String(run.grade ?? '').trim()) ||
-        !sameCourse(race,run) || isHandicapRace(run)) continue;
+    if (!run || !sameCourse(race,run) || isHandicapRace(run)) continue;
     const previous = sourceMinute(run.datetime_source);
     if (!previous || previous >= target ||
         (previous.slice(0,10) === target.slice(0,10) && previous.endsWith(' 00:00'))) continue;
@@ -50,7 +49,7 @@ export function latestComparableStart(race, history) {
 export function lastComparableRace(race, history) {
   const run = latestComparableStart(race,history);
   const time = positive(run?.calculated_time_s);
-  return time === null ? null : {time,date:run.datetime_source.slice(0,10)};
+  return time === null ? null : {time,date:run.datetime_source.slice(0,10),isTrial:trialStatus(run) === true};
 }
 
 export function recentStarts(race, history) {

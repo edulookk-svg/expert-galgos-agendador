@@ -56,7 +56,7 @@ export function recentProfile(race,dog,raw,metadata) {
   const starts=recentStarts(course,performances);
   const history=starts.slice(0,10);
   const previous=starts.find(row=>trialStatus(row)===false);
-  const profile={context:profileContext(dog),at,history_scope:'individual_endpoint_window',history};
+  const profile={context:profileContext(dog),at,history_scope:'individual_endpoint_window',history,lastCourseIncludesTrials:true};
   if (previous && !history.includes(previous)) profile.previousOfficial=previous;
   const lastCourseStart=latestComparableStart(course,performances);
   if (lastCourseStart && !history.some(row=>row.datetime_source===lastCourseStart.datetime_source &&
@@ -122,7 +122,9 @@ export function mergeCheckpoint(date, name, fresh, previousText) {
       const candidates=[record.profiles?.[dog.dogId],old.profiles?.[dog.dogId]].filter(Boolean);
       if (!candidates.length) continue;
       const context=profileContext(dog);
-      const profile=candidates.filter(p=>p.context===context).sort((a,b)=>b.at-a.at || Number(!!b.lastCourseStart)-Number(!!a.lastCourseStart))[0];
+      const profile=candidates.filter(p=>p.context===context).sort((a,b)=>b.at-a.at ||
+        Number(b.lastCourseIncludesTrials===true)-Number(a.lastCourseIncludesTrials===true) ||
+        Number(!!b.lastCourseStart)-Number(!!a.lastCourseStart))[0];
       if (profile) profiles[dog.dogId]=profile;
     }
     if (Object.keys(profiles).length) merged.profiles=profiles;
