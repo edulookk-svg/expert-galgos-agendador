@@ -1,0 +1,68 @@
+name: Preparar referências de replay
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/replay-catalog.yml']
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Primeiro dia da programação (AAAA-MM-DD, opcional)'
+        required: false
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: replay-catalog
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PRIVATE_REPO: ${{ secrets.GALGOS_PRIVATE_REPOSITORY || (github.event.repository.private && github.repository) }}
+      PRIVATE_TOKEN: ${{ secrets.GALGOS_PUBLISH_TOKEN || (github.event.repository.private && github.token) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PRIVATE_REPO }}
+          token: ${{ env.PRIVATE_TOKEN }}
+          ref: main
+          path: code
+          sparse-checkout: collector
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PRIVATE_REPO }}
+          token: ${{ env.PRIVATE_TOKEN }}
+          ref: codex/advance-cards
+          path: replay-store
+          sparse-checkout: |
+            replays
+            advance
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preparar catálogo no repositório privado
+        env:
+          TARGET_DATE: ${{ inputs.date }}
+          REPLAY_STORE: replay-store
+        run: |
+          env GITHUB_REPOSITORY="$PRIVATE_REPO" GITHUB_TOKEN="$PRIVATE_TOKEN" node code/collector/replay-catalog.mjs
+      - name: Publicar referências e progresso
+        if: ${{ !cancelled() }}
+        working-directory: replay-store
+        run: |
+          test -d replays || exit 0
+          git add -- replays/
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Atualiza referências de replay"
+          for attempt in 1 2 3 4; do
+            git pull --rebase origin codex/advance-cards
+            if git push origin HEAD:refs/heads/codex/advance-cards; then exit 0; fi
+            sleep "$((attempt * 3))"
+          done
+          exit 1
