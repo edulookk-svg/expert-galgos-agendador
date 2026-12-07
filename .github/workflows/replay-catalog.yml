@@ -30,7 +30,10 @@ jobs:
           token: ${{ env.PRIVATE_TOKEN }}
           ref: main
           path: code
-          sparse-checkout: collector
+          sparse-checkout: |
+            collector
+            lib
+            public/vendor
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
