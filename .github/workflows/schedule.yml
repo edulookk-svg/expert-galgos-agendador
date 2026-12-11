@@ -4,12 +4,8 @@ on:
     branches: [main]
     paths: ['.github/workflows/schedule.yml']
   schedule:
-    # America/Bahia: preparação 08:15 e 13:15, revisão noturna e conferência 06:00.
-    - cron: '15 11 * * *'
-    - cron: '15 16 * * *'
-    - cron: '15 0,1 * * *'
-    - cron: '15 6,8 * * *'
-    - cron: '0 9 * * *'
+    # Coleta diária às 01:00 da Bahia (04:00 UTC). Conferência às 06:40.
+    - cron: '0 4 * * *'
     - cron: '40 9 * * *'
   repository_dispatch:
     types: [galgos-resume]
@@ -137,7 +133,7 @@ jobs:
         env:
           TARGET_DATE: ${{ steps.day.outputs.date }}
           GALGOS_TRANSPORT: curl
-          GALGOS_REVIEW_TODAY: ${{ github.event_name == 'schedule' && github.event.schedule == '0 9 * * *' && '1' || '' }}
+          GALGOS_REVIEW_TODAY: ${{ github.event_name == 'schedule' && github.event.schedule == '0 4 * * *' && '1' || '' }}
           PRIVATE_REPO: ${{ secrets.GALGOS_PRIVATE_REPOSITORY }}
           PRIVATE_TOKEN: ${{ secrets.GALGOS_PUBLISH_TOKEN }}
         run: |
