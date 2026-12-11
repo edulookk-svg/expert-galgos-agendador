@@ -129,6 +129,7 @@ jobs:
             fi
           done
       - name: Coletar e publicar no repositório privado
+        id: collect_cards
         if: steps.day.outputs.action != 'skip'
         env:
           TARGET_DATE: ${{ steps.day.outputs.date }}
@@ -141,7 +142,7 @@ jobs:
             node "$RUNNER_TEMP/cloud-app/collector/run.mjs" \
             >"$GALGOS_WORK/data/$TARGET_DATE/collector.log" 2>&1
       - name: Compartilhar fichas antecipadas já coletadas
-        if: steps.day.outputs.action != 'skip' && steps.restore.outcome == 'success'
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' && (steps.collect_cards.outcome == 'success' || steps.collect_cards.outcome == 'failure') }}
         continue-on-error: true
         env:
           TARGET_DATE: ${{ steps.day.outputs.date }}
@@ -178,10 +179,37 @@ jobs:
           path: ${{ runner.temp }}/checkpoint-shared.enc
           key: shared-sealed-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Agendar próxima etapa se necessário
-        if: steps.day.outputs.action != 'skip'
+        if: ${{ !cancelled() && steps.seal.outcome == 'success' && (steps.collect_cards.outcome == 'success' || steps.collect_cards.outcome == 'failure') }}
         env:
+          COLLECTION_OUTCOME: ${{ steps.collect_cards.outcome }}
+          TARGET_DATE: ${{ steps.day.outputs.date }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          if [ "$COLLECTION_OUTCOME" = failure ]; then
+            cd "$RUNNER_TEMP/cloud-app"
+            node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {runContext} from './collector/context.mjs';
+          const ctx = runContext();
+          const dir = path.join(process.env.GALGOS_WORK, 'data', ctx.date);
+          function read(file) {
+            return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+          }
+          const progress = read(path.join(dir, 'pipeline-progress.json'));
+          const receipt = read(path.join(dir, 'publication.json'));
+          const id = progress.collection_id || ctx.collection_id;
+          if (BigInt(id) > BigInt(ctx.collection_id) && process.env.GITHUB_EVENT_NAME === 'repository_dispatch') {
+            throw Error('Uma coleta mais recente já assumiu esta data.');
+          }
+          const state = {...ctx, collection_id:id, status:receipt.collection_id === id ? 'published' : 'checkpoint'};
+          fs.writeFileSync(path.join(process.env.GALGOS_WORK, 'run-status.json'), JSON.stringify(state));
+          JS
+            cd "$GITHUB_WORKSPACE"
+          fi
+          if node -e 'const s=require(process.env.GALGOS_WORK+"/run-status.json");process.exit(s.status==="checkpoint" && (process.env.COLLECTION_OUTCOME==="failure" || s.saved===0) ? 0 : 1)'; then
+            sleep 300
+          fi
           env -u GITHUB_STEP_SUMMARY node "$RUNNER_TEMP/cloud-app/collector/resume.mjs" >/dev/null
           node --input-type=module -e '
             import fs from "node:fs";
