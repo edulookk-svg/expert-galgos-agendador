@@ -56,7 +56,7 @@ jobs:
         run: echo 'Runner hospedado iniciado com sucesso.' >> "$GITHUB_STEP_SUMMARY"
 
   collect:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || (!inputs.probe && !inputs.check_ready)) && (github.event_name != 'schedule' || github.event.schedule != '40 9 * * *')
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push' && (github.event_name != 'workflow_dispatch' || (!inputs.probe && !inputs.check_ready)) && (github.event_name != 'schedule' || github.event.schedule != '40 9 * * *')
     concurrency:
       group: daily-collection
       cancel-in-progress: false
@@ -139,7 +139,7 @@ jobs:
           PRIVATE_TOKEN: ${{ secrets.GALGOS_PUBLISH_TOKEN }}
         run: |
           env GITHUB_REPOSITORY="$PRIVATE_REPO" GITHUB_TOKEN="$PRIVATE_TOKEN" \
-            node "$RUNNER_TEMP/cloud-app/collector/run.mjs" \
+            node "$GITHUB_WORKSPACE/private-source/racingpost-html.mjs" \
             >"$GALGOS_WORK/data/$TARGET_DATE/collector.log" 2>&1
       - name: Compartilhar fichas antecipadas já coletadas
         if: ${{ !cancelled() && steps.restore.outcome == 'success' && (steps.collect_cards.outcome == 'success' || steps.collect_cards.outcome == 'failure') }}
@@ -149,7 +149,7 @@ jobs:
           PRIVATE_REPO: ${{ secrets.GALGOS_PRIVATE_REPOSITORY }}
           PRIVATE_TOKEN: ${{ secrets.GALGOS_PUBLISH_TOKEN }}
         run: |
-          if [ -f bin/advance-cache.mjs ]; then node bin/advance-cache.mjs; fi
+          if [ "${{ steps.collect_cards.outcome }}" = failure ]; then node bin/advance-cache.mjs; fi
       - name: Criptografar checkpoints
         id: seal
         if: always() && steps.restore.outcome == 'success'
