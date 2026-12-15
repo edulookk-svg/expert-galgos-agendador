@@ -6,6 +6,7 @@ on:
   schedule:
     # Coleta diária às 01:00 da Bahia (04:00 UTC). Conferência às 06:40.
     - cron: '0 4 * * *'
+    - cron: '17 4,5,7,9 * * *'
     - cron: '40 9 * * *'
   repository_dispatch:
     types: [galgos-resume]
@@ -56,7 +57,7 @@ jobs:
         run: echo 'Runner hospedado iniciado com sucesso.' >> "$GITHUB_STEP_SUMMARY"
 
   collect:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'push' && (github.event_name != 'workflow_dispatch' || (!inputs.probe && !inputs.check_ready)) && (github.event_name != 'schedule' || github.event.schedule != '40 9 * * *')
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || (!inputs.probe && !inputs.check_ready)) && (github.event_name != 'schedule' || github.event.schedule != '40 9 * * *')
     concurrency:
       group: daily-collection
       cancel-in-progress: false
@@ -89,7 +90,20 @@ jobs:
           GALGOS_SCHEDULE: ${{ github.event.schedule }}
           PRIVATE_REPO: ${{ secrets.GALGOS_PRIVATE_REPOSITORY }}
           PRIVATE_TOKEN: ${{ secrets.GALGOS_PUBLISH_TOKEN }}
-        run: node "$RUNNER_TEMP/cloud-app/collector/workflow-date.mjs" >/dev/null
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule ]]; then
+            export TARGET_DATE="$(TZ=America/Bahia date +%F)"
+            cd "$RUNNER_TEMP/cloud-app"
+            node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {publishedDays} from './collector/preview-plan.mjs';
+          const {TARGET_DATE:date,PRIVATE_REPO,PRIVATE_TOKEN,GITHUB_OUTPUT}=process.env;
+          const ready=await publishedDays(PRIVATE_REPO,PRIVATE_TOKEN)(date).catch(()=>false);
+          fs.appendFileSync(GITHUB_OUTPUT,'date='+date+'\naction='+(ready?'skip':'collect')+'\n');
+          JS
+          else
+            node "$RUNNER_TEMP/cloud-app/collector/workflow-date.mjs" >/dev/null
+          fi
       - name: Restaurar cache criptografado do dia
         if: steps.day.outputs.action != 'skip'
         uses: actions/cache/restore@v4
