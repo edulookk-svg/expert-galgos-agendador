@@ -1,8 +1,5 @@
 name: Atualização diária
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/schedule.yml']
   schedule:
     # Coleta diária às 01:00 da Bahia (04:00 UTC). Conferência às 06:40.
     - cron: '0 4 * * *'
@@ -57,7 +54,11 @@ jobs:
         run: echo 'Runner hospedado iniciado com sucesso.' >> "$GITHUB_STEP_SUMMARY"
 
   collect:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || (!inputs.probe && !inputs.check_ready)) && (github.event_name != 'schedule' || github.event.schedule != '40 9 * * *')
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'repository_dispatch' ||
+       (github.event_name == 'workflow_dispatch' && !inputs.probe && !inputs.check_ready) ||
+       github.event_name == 'schedule')
     concurrency:
       group: daily-collection
       cancel-in-progress: false
@@ -91,7 +92,7 @@ jobs:
           PRIVATE_REPO: ${{ secrets.GALGOS_PRIVATE_REPOSITORY }}
           PRIVATE_TOKEN: ${{ secrets.GALGOS_PUBLISH_TOKEN }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == schedule ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             export TARGET_DATE="$(TZ=America/Bahia date +%F)"
             cd "$RUNNER_TEMP/cloud-app"
             node --input-type=module <<'JS'
