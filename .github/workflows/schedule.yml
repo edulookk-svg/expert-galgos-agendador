@@ -13,6 +13,11 @@ on:
         description: 'Data opcional AAAA-MM-DD'
         required: false
         type: string
+      daily:
+        description: 'Coleta automática de hoje na Bahia, somente se ainda não publicada'
+        type: boolean
+        required: false
+        default: false
       probe:
         description: 'Testar runner sem iniciar a coleta'
         required: false
@@ -88,18 +93,22 @@ jobs:
         id: day
         env:
           TARGET_DATE: ${{ inputs.date }}
+          DAILY_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && inputs.daily }}
           GALGOS_SCHEDULE: ${{ github.event.schedule }}
           PRIVATE_REPO: ${{ secrets.GALGOS_PRIVATE_REPOSITORY }}
           PRIVATE_TOKEN: ${{ secrets.GALGOS_PUBLISH_TOKEN }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$DAILY_DISPATCH" == true ]]; then
             export TARGET_DATE="$(TZ=America/Bahia date +%F)"
             cd "$RUNNER_TEMP/cloud-app"
             node --input-type=module <<'JS'
           import fs from 'node:fs';
           import {publishedDays} from './collector/preview-plan.mjs';
           const {TARGET_DATE:date,PRIVATE_REPO,PRIVATE_TOKEN,GITHUB_OUTPUT}=process.env;
-          const ready=await publishedDays(PRIVATE_REPO,PRIVATE_TOKEN)(date).catch(()=>false);
+          const ready=await publishedDays(PRIVATE_REPO,PRIVATE_TOKEN)(date).catch(error=>{
+            if (process.env.DAILY_DISPATCH === 'true') throw error;
+            return false;
+          });
           fs.appendFileSync(GITHUB_OUTPUT,'date='+date+'\naction='+(ready?'skip':'collect')+'\n');
           JS
           else
@@ -144,7 +153,7 @@ jobs:
         if: steps.day.outputs.action != 'skip'
         env:
           TARGET_DATE: ${{ steps.day.outputs.date }}
-          GALGOS_REVIEW_TODAY: ${{ github.event_name == 'schedule' && github.event.schedule == '0 4 * * *' && '1' || '' }}
+          GALGOS_REVIEW_TODAY: ${{ ((github.event_name == 'schedule' && github.event.schedule == '0 4 * * *') || (github.event_name == 'workflow_dispatch' && inputs.daily)) && '1' || '' }}
           PRIVATE_REPO: ${{ secrets.GALGOS_PRIVATE_REPOSITORY }}
           PRIVATE_TOKEN: ${{ secrets.GALGOS_PUBLISH_TOKEN }}
         run: |
